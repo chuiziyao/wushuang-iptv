@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>山东移动盲插抓包方案 vs 浙江移动实测 · 一页对比</title>
+<style>
+  @page{size:A4 portrait;margin:10mm 11mm}
+  *{box-sizing:border-box}
+  body{font-family:"Microsoft YaHei","SimSun",sans-serif;color:#1e293b;line-height:1.5;font-size:11.5px;margin:0 auto;max-width:900px;padding:14px 18px}
+  h1{font-size:19px;margin:0 0 3px;color:#0f172a;border-bottom:2.5px solid #2563eb;padding-bottom:6px}
+  .sub{color:#64748b;font-size:11px;margin:0 0 9px}
+  h2{font-size:13px;color:#1d4ed8;margin:11px 0 5px;border-left:3px solid #2563eb;padding-left:7px}
+  .lead{background:#eff6ff;border:1px solid #93c5fd;border-left:4px solid #2563eb;padding:7px 11px;border-radius:3px;margin:8px 0}
+  table{border-collapse:collapse;width:100%;margin:6px 0}
+  th,td{border:1px solid #cbd5e1;padding:4px 7px;text-align:left;vertical-align:top}
+  th{background:#f1f5f9;font-weight:600;color:#0f172a}
+  td:first-child{font-weight:600;white-space:nowrap;background:#f8fafc;width:13%}
+  td:nth-child(2){width:30%}
+  td:nth-child(3){width:30%}
+  td:nth-child(4){width:27%}
+  .ok{color:#15803d;font-weight:600}
+  .no{color:#b91c1c;font-weight:600}
+  code{background:#f1f5f9;border:1px solid #e2e8f0;border-radius:3px;padding:0 3px;font-family:Consolas,monospace;font-size:10.5px}
+  ol,ul{margin:4px 0 4px 18px;padding:0}
+  li{margin:3px 0}
+  .cols{display:flex;gap:12px}
+  .cols>div{flex:1;border:1px solid #cbd5e1;border-radius:3px;padding:7px 10px}
+  .cols h3{font-size:12px;margin:0 0 4px;color:#0f172a}
+  .cols.reuse>div:first-child{background:#f0fdf4;border-color:#86efac}
+  .cols.reuse>div:last-child{background:#fffbeb;border-color:#fcd34d}
+  .foot{color:#64748b;font-size:10px;border-top:1px solid #e2e8f0;margin-top:10px;padding-top:5px}
+  @media print{body{padding:0;font-size:10.5px}.lead,.cols>div{background:#fff !important}h1,h2,h3{color:#000 !important}}
+</style>
+</head>
+<body>
+
+<h1>山东移动「四口盲插」抓包方案 vs 浙江移动实测 · 一页对比</h1>
+<p class="sub">2026-12-26 对照复核 · 脱敏版 · 结论：不是操作错，是方案前提不同，不能照搬</p>
+
+<div class="lead">
+<b>一句话结论：</b>山东方案从头到尾为「IPv4 组播 + 独立组播 VLAN」设计；浙江移动实测为 <b>IPv6 单播 HLS（TCP 80）</b>，无 802.1Q、无 IGMP、无 IPv4 组播。照它抓包、套过滤器、找 VLAN 必然一无所获，但<b>接线拓扑与「先定性再动手」的心法仍可复用</b>。
+</div>
+
+<h2>一、核心区别对照</h2>
+<table>
+<tr><th>维度</th><th>山东移动盲插方案</th><th>浙江移动实测</th><th>对抓包的影响</th></tr>
+<tr><td>视频流协议</td><td>IPv4 UDP <code>224–239</code> 组播 + IGMP 加组</td><td><b>IPv6 TCP 80 单播 HLS</b>（.smil / .m3u8）；IGMP = 0、IPv4 组播 = 0</td><td class="no">无双只认 IPv4 组播，全部跳过</td></tr>
+<tr><td>VLAN</td><td>IPTV 业务 VLAN + 带 802.1Q tag 的独立组播 VLAN</td><td>802.1Q tag = 0；光猫后台无 IPTV WAN / VLAN 绑定</td><td class="no">找「两个 VLAN ID」全部落空</td></tr>
+<tr><td>机顶盒身份</td><td>DHCP Option 60 加密校验，拿 <code>10.x</code> / <code>169.254.x</code></td><td>普通内网段 + IPv6 地址；Option 60 两次请求不同，<b>动态加密 Token</b></td><td class="no">静态克隆 Option60 无效</td></tr>
+<tr><td>抓包工具</td><td><code>WushuangIPTV-CLI.exe capture / verify / m3u / proxy</code></td><td>Wireshark 原始抓包 + Python 解析 EPG / PlayChannel</td><td class="no">工具不解析 IPv6 HLS</td></tr>
+<tr><td>抓包接口</td><td>在「网桥」接口上抓（组播泛洪，够用）</td><td><b>建网桥保联网，但抓包取消勾选网桥</b>，改选两块物理网卡 + 混杂模式</td><td class="no">网桥不上送单播，漏掉全部视频流</td></tr>
+<tr><td>捕获过滤器</td><td><code>igmp || ip.dst 224–239</code> 之类</td><td><b>必须留空</b></td><td class="no">组播过滤器会把 IPv6 HLS 全滤掉</td></tr>
+<tr><td>「bytes=0」含义</td><td>电脑没进 IPTV 专网 / 没加组</td><td>工具不认 HLS；电脑直连 HLS 入口直接 HTTP 200</td><td class="ok">入口免鉴权，无需进专网</td></tr>
+<tr><td>频道来源</td><td>抓组播地址 → verify 加组 → 生成 M3U</td><td>EPG 接口一次拿 125 频道 → PlayChannel 逐频道取真实 serviceId → 99 条可用 HLS</td><td class="ok">台名取 EPG <code>name</code>，不用 SDT</td></tr>
+<tr><td>最终形态</td><td>IGMP Proxy / udpxy / rtp2httpd 转发组播</td><td>99 条 HLS 入口 → 10 分类 M3U（20 KB）→ 公开仓库 raw 永久地址，全屋共享</td><td class="ok">零转发设备、零常开主机</td></tr>
+</table>
+
+<h2>二、为什么照山东方案做没抓到（按现象对号入座）</h2>
+<ol>
+<li><b>无双抓源只出 <code>239.255.255.123:10010</code>、<code>239.255.255.250</code> 两条噪声：</b>其解析代码写死只认 IPv4 <code>0x0800</code> + IGMP + UDP 224–239，IPv6 <code>0x86dd</code> 与 TCP 均跳过，M3U 只输出 <code>udp://</code> / <code>rtp://</code>。实测 44.9 万个视频包它一个都看不见。</li>
+<li><b>在「网桥」接口抓，有 DHCP Discover 却无 Offer/ACK、无视频流：</b>Windows NDIS 网桥只在端口间转发，不上送主机协议栈与 Npcap，发给机顶盒的<b>单播</b>一概看不到。正解是：<b>网桥要建（让机顶盒联网），抓包却要取消勾选网桥、同时勾选两块物理网卡并开混杂模式</b>——改完立刻抓到全量包。</li>
+<li><b>照它的组播过滤器抓：</b><code>igmp || ip.dst 224–239</code> 会把所有 IPv6 TCP 80 滤掉，文件里只剩 ARP 与 SSDP；捕获过滤器必须留空。</li>
+<li><b>照它的诊断去找「两个 VLAN ID」「10.x 地址」「IGMP 加组」：</b>这三项在本环境实测全为 0，越查越迷路；方案三/四（路由克隆 Option60、光猫绑 VLAN）同样走不通，且根本无组播可转发。</li>
+</ol>
+
+<h2>三、可复用部分与最终路线</h2>
+<div class="cols reuse">
+<div>
+<h3>✓ 仍然有用（可照搬）</h3>
+<ul>
+<li><b>「capture ≠ verify」心法</b>：抓包是被动看流量，验证是自己加组；先定性再决定买什么、刷什么。</li>
+<li><b>方案一双网口拓扑</b>：光猫 → 网卡 A，网卡 B → 机顶盒，Windows 网桥桥接，电脑走 Wi-Fi 上网；机顶盒断电重启 + 逐个换台配合抓包。</li>
+<li><b>关掉网卡「优先级和 VLAN / VLAN Strip」</b>：默认会剥 802.1Q tag，置 0 避免误判。</li>
+<li><b>安全原则</b>：改光猫前先只读截图备份；抓包结果含机顶盒账号，分享前必须脱敏。</li>
+</ul>
+</div>
+<div>
+<h3>✗ 不必再走 / 最终最短路径</h3>
+<ul>
+<li>无双抓源、Option60 克隆、光猫绑 VLAN、OpenWrt + IGMP Proxy / udpxy / rtp2httpd、RA67 刷机、换光猫、电视自托管 —— <b>全部作废</b>。</li>
+<li><b>最短路径</b>：物理网卡混杂抓包 → 确认 HLS → EPG + PlayChannel 还原全频道 → 分类 M3U → 公开仓库 raw 永久地址 → 电视 / 投影仪 / 平板 / 手机共用同一条链接。</li>
+<li>视频流由各设备直连移动 CDN，<b>电视、电脑、投影仪都不用当服务器</b>；以后改频道只改仓库文件，地址不变。</li>
+</ul>
+</div>
+</div>
+
+<p class="foot">对照来源：《山东移动「四口盲插」抓包方案》（公开文档）与本项目实测记录。本页已脱敏，不含具体 IP、MAC、IPv6、超密、账号、仓库用户名、接口地址与播放链接；仅限个人在已合法订阅的 IPTV 业务下使用。</p>
+
+</body>
+</html>
